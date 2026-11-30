@@ -29,11 +29,22 @@ Who merges a PR is set by the project's or the user's instructions
 Roles follow the work item, not the process tree.
 
 - **Owner**: whoever started the work item — wrote its brief, ran `gw new`, or
-  acquired its pool worktree. The owner publishes: push, PR, merge,
-  `gw await`, cleanup, and the pool release.
+  acquired its pool worktree. The owner decides the item is done: checks the
+  result, merges, and runs `gw await`, cleanup, and the pool release.
 - **Handed**: whoever received the item — through a spawn prompt, a brief, or
-  a message from another session. Stage and commit on the item's branch, and
-  stop there unless the brief says `publish: you`.
+  a message from another session. In the pr flow, when the item is yours alone
+  (one agent, one branch, one PR): stage, commit, push the branch and open the
+  PR, describing the change and the checks you ran, then stop and report the PR.
+  You made the change, so you describe it best. Don't merge, watch or clean up.
+  The brief can move the line either way:
+  - `publish: none` — commit only. For a branch several agents build in turn
+    (the owner opens the one PR), and always in the trunk flow.
+  - `publish: you` — also merge once the checks pass and run `gw await`. For
+    mechanical changes whose checks are the whole judgment (a formatting pass,
+    a regenerated file, a record).
+
+Why the merge stays with the owner: passing checks say the change is sound, not
+that it is what was wanted. The owner looks at the result before it lands.
 
 ## The engine: `gw status` → "Next:"
 
@@ -177,9 +188,10 @@ gw worktree pool release <name>            # 6. release when done
 gw worktree pool drain                     # remove all pool worktrees
 ```
 
-- The one who acquires the worktree **owns** the item: publishing, cleanup and
-  release stay with them. The agent working inside it is **handed**: it commits
-  on its branch and stops there.
+- The one who acquires the worktree **owns** the item: the merge, the watcher,
+  cleanup and release stay with them. The agent working inside it is
+  **handed**: it commits on its branch and, in the pr flow, pushes and opens
+  the PR unless the brief says `publish: none` (see **Who does what**).
 - Set up dependencies after `acquire`, before the agent starts.
 - **Always release, even on error** — a forgotten release drains the pool.
 - **A branch's lifecycle stays in one worktree**: push, watch and tear it down
