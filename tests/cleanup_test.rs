@@ -335,3 +335,74 @@ fn test_cleanup_current_branch_with_uncommitted_changes_fails() {
         stderr
     );
 }
+
+#[test]
+fn test_cleanup_current_branch_with_untracked_files_proceeds() {
+    let origin = create_origin_repo();
+    let local = create_local_repo(origin.path());
+
+    create_feature_branch(local.path(), "feature-a");
+
+    // Untracked-only: a branch switch leaves it in place, so cleanup proceeds.
+    std::fs::write(local.path().join("scratch.txt"), "local notes").expect("Failed to write file");
+
+    let output = run_gw(local.path(), &["cleanup"]);
+    let stdout = strip_ansi(&String::from_utf8_lossy(&output.stdout));
+    let stderr = strip_ansi(&String::from_utf8_lossy(&output.stderr));
+
+    assert!(
+        output.status.success(),
+        "gw cleanup should proceed with untracked files only\nstdout: {}\nstderr: {}",
+        stdout,
+        stderr
+    );
+    assert_eq!(current_branch(local.path()), "main");
+    assert!(!branch_exists(local.path(), "feature-a"));
+    assert_eq!(
+        std::fs::read_to_string(local.path().join("scratch.txt")).unwrap(),
+        "local notes",
+        "untracked file must survive cleanup untouched"
+    );
+    assert!(
+        stdout.contains("Untracked files stay in the working tree"),
+        "Expected a note about carried untracked files, got: {}",
+        stdout
+    );
+}
+
+#[test]
+fn test_cleanup_untracked_file_colliding_with_home_stops_without_changes() {
+    let origin = create_origin_repo();
+    let local = create_local_repo(origin.path());
+
+    create_feature_branch(local.path(), "feature-a");
+
+    // Home gains a tracked file at the path that is untracked on the branch.
+    run_git(local.path(), &["checkout", "main"]);
+    std::fs::write(local.path().join("scratch.txt"), "tracked on main")
+        .expect("Failed to write file");
+    run_git(local.path(), &["add", "scratch.txt"]);
+    run_git(local.path(), &["commit", "-m", "feat: add scratch"]);
+    run_git(local.path(), &["checkout", "feature-a"]);
+    std::fs::write(local.path().join("scratch.txt"), "local notes").expect("Failed to write file");
+
+    let output = run_gw(local.path(), &["cleanup"]);
+    let stderr = strip_ansi(&String::from_utf8_lossy(&output.stderr));
+
+    assert!(
+        !output.status.success(),
+        "gw cleanup should stop when an untracked file collides with home"
+    );
+    assert_eq!(current_branch(local.path()), "feature-a");
+    assert!(branch_exists(local.path(), "feature-a"));
+    assert_eq!(
+        std::fs::read_to_string(local.path().join("scratch.txt")).unwrap(),
+        "local notes",
+        "the colliding untracked file must not be overwritten"
+    );
+    assert!(
+        stderr.contains("collide with files tracked on main") && stderr.contains("scratch.txt"),
+        "Expected a collision explanation naming the file, got: {}",
+        stderr
+    );
+}

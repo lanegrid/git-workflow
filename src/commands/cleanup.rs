@@ -65,10 +65,16 @@ pub fn run(branch_name: Option<String>, verbose: bool) -> Result<()> {
         ));
     }
 
-    // Safety check: uncommitted changes (only needed if switching branches)
+    // Safety check: uncommitted tracked changes (only needed if switching
+    // branches). Untracked files do not block: a branch switch leaves them in
+    // the working tree, so nothing is lost with the branch. The one case that
+    // can't proceed — home tracks the same path — is refused by `git checkout`
+    // itself, before it changes anything (see `explain_untracked_collision`).
+    let mut carries_untracked = false;
     if needs_switch {
         let working_dir = WorkingDirState::detect();
-        if !working_dir.is_clean() {
+        carries_untracked = working_dir == WorkingDirState::HasUntrackedFiles;
+        if working_dir.has_tracked_changes() {
             output::error(&format!(
                 "You have uncommitted changes ({}).",
                 working_dir.description()
@@ -106,8 +112,14 @@ pub fn run(branch_name: Option<String>, verbose: bool) -> Result<()> {
 
     // Switch to home branch first (only if on the branch to delete)
     if needs_switch {
+        if carries_untracked {
+            output::info(&format!(
+                "Untracked files stay in the working tree and come along to {home_branch}"
+            ));
+        }
         if !git::branch_exists(home_branch) {
-            git::checkout_new_branch(home_branch, &default_remote, verbose)?;
+            git::checkout_new_branch(home_branch, &default_remote, verbose)
+                .inspect_err(|e| explain_untracked_collision(e, home_branch))?;
             output::success(&format!(
                 "Created and switched to {}",
                 output::bold(home_branch)
@@ -118,7 +130,8 @@ pub fn run(branch_name: Option<String>, verbose: bool) -> Result<()> {
             // briefly rewinds to the pre-merge home (mass delete + re-add for
             // anything watching the files) until the pull below catches up.
             helpers::fast_forward_home_ref(home_branch, &default_remote, verbose);
-            git::checkout(home_branch, verbose)?;
+            git::checkout(home_branch, verbose)
+                .inspect_err(|e| explain_untracked_collision(e, home_branch))?;
             output::success(&format!("Switched to {}", output::bold(home_branch)));
         }
 
@@ -162,6 +175,26 @@ pub fn run(branch_name: Option<String>, verbose: bool) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Explain a checkout that git refused because the home branch tracks a path
+/// that exists here as an untracked file.
+///
+/// Git refuses before touching the working tree, so the branch is still
+/// checked out and intact; the raw git message (which lists the paths) follows
+/// as the command's error.
+fn explain_untracked_collision(err: &GwError, home_branch: &str) {
+    let GwError::GitCommandFailed(msg) = err else {
+        return;
+    };
+    if !msg.contains("untracked working tree files would be overwritten") {
+        return;
+    }
+    output::error(&format!(
+        "Untracked files here collide with files tracked on {home_branch}; nothing was changed."
+    ));
+    println!();
+    output::action("move or remove the files git lists below, then rerun gw cleanup");
 }
 
 /// Query PR information from GitHub
