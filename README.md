@@ -182,6 +182,7 @@ git config gw.flow trunk                 # this repository only
 - **Auto-fetch**: `new`, `status`, `sync`, `home`, `pause`, `abandon`, `cleanup` fetch from origin first
 - **Protected branches**: Cannot delete `main`, `master`, or home branch
 - **PR verification**: `cleanup` checks GitHub PR status before deletion
+- **Uncommitted work**: `cleanup` stops on staged or unstaged changes. Untracked files do not block it — they stay in the working tree and come along to the home branch; it stops, changing nothing, only when the home branch tracks the same path
 - **Stack dependencies**: `cleanup` defers deletion for recorded local children or open child PRs. `new`, `sync`, and `cleanup` coordinate across linked worktrees; interrupted syncs retain a recovery journal. See [stack safety, recovery, and remaining limitations](docs/stack-safety.md).
 - **Fast-forward only**: `sync`/`home` refuse to create merge commits on diverged home branches; feature branches are rebased, never merged
 - **Unambiguous base**: `new` auto-bases on `origin/main` only from home; elsewhere it requires `--stack`. A dirty tree is carried on the current HEAD, so creating a branch never hits a merge conflict
